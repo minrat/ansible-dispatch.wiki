@@ -1,5 +1,6 @@
 Ansible & Gearman 任务分发框架实现
 
+---------------------
 【Gearman】
 Gearman 采用 Server/Workers 架构模式，类比与传统的 Server/Agent 模式。
 
