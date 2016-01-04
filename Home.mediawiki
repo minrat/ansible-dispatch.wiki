@@ -1,0 +1,184 @@
+Ansible & Gearman 任务分发框架实现
+
+【Gearman】
+Gearman 采用 Server/Workers 架构模式，类比与传统的 Server/Agent 模式。
+最大的好处，可以实时获取Worker 节点 online/offline 状态，同时有选择地执行任务列表（任务可以同时执行，也可以单一执行，使用 -f 选择），以及统计任务的执行情况。
+-------节点状态-------
+Suse11SP4Client:/opt/redio/german # gearadmin -h 192.168.1.188 -p 4730 --workers
+33 192.168.1.14 - : ceph02
+34 192.168.1.188 - :
+32 192.168.1.184 - : ceph01
+--------任务情况------
+Suse11SP4Client:/opt/redio/german # gearadmin -h 192.168.1.188 -p 4730 --status
+task01  0       0       0
+ceph01  0       0       1
+Suse11SP4Client 0       0       0
+ceph02  0       0       1
+SUSE-12-129     0       0       0
+task03  0       0       0
+task02  0       0       0
+-------------------------
+不足之处，需要任务二次分解，推送到Woker节点，再执行节点上已预设的任务。
+-----------节点（01）任务启动--------------------
+ceph01:/opt/src/task # gearman -h 192.168.1.188 -p 4730 -w -f $(hostname) /opt/src/task/ceph01.sh
+#!/bin/bash
+echo "Ceph01 Node Task Start"
+date
+sleep 1
+ansible local -a 'hostname'
+sleep 1
+date
+echo "Ceph-1 Node Task Start"
+------------------
+-------------节点（02）任务启动-------------------
+ceph02:/opt/src/task # gearman -h 192.168.1.188 -p 4730 -w -f $(hostname) /opt/src/task/ceph02.sh
+#!/bin/bash
+echo "Ceph02 Node Task Start"
+date
+sleep 1
+ansible local -a 'hostname'
+sleep 1
+date
+echo "Ceph02 Node Task Start"
+---------------
+-----------任务触发-------------
+Suse11SP4Client:~ # gearman -h 192.168.1.188 -p 4730 -f ceph01 -f ceph02 " "
+Ceph01 Node Task Start
+Mon Dec 28 22:21:43 EST 2015
+192.168.1.184 | success | rc=0 >>
+ceph01
+Mon Dec 28 22:21:47 EST 2015
+Ceph-1 Node Task Start
+Ceph02 Node Task Start
+Mon Dec 28 22:22:12 EST 2015
+192.168.1.14 | success | rc=0 >>
+ceph02
+Mon Dec 28 22:22:16 EST 2015
+Ceph02 Node Task Start
+Suse11SP4Client:~ #
+
+统一脚本触发自动执行：
+Suse11SP4Client:/opt/redio/german # ./Gearman_Auto.py
+Get Current IP:
+Get Avaliable Worker:
+Workers is : 2
+New File/etc/ansible/1/hosts
+New File/etc/ansible/2/hosts
+Get Avaliable Worker:
+Count is : 2
+192.168.1.14
+scp -r /etc/ansible/1/hosts  root@192.168.1.14:/etc/ansible/
+skipping directory .
+Remote Ansible Create Succeed!!
+
+Succeed!!
+192.168.1.184
+scp -r /etc/ansible/2/hosts  root@192.168.1.184:/etc/ansible/
+skipping directory .
+Remote Ansible Create Succeed!!
+
+Succeed!!
+Task Execute Phase Start
+Get Avaliable Worker:
+192.168.1.14    gearman -h 192.168.1.188 -p 4730 -f 192.168.1.14 '  '
+Ceph02 Node Task Start
+Wed Dec 30 03:33:47 EST 2015
+192.168.1.201 | success | rc=0 >>
+node201
+
+192.168.1.188 | success | rc=0 >>
+Suse11SP4Client
+
+192.168.1.15 | success | rc=0 >>
+node15
+
+192.168.1.14 | success | rc=0 >>
+ceph02
+
+Wed Dec 30 03:33:52 EST 2015
+Ceph02 Node Task Start
+192.168.1.184   gearman -h 192.168.1.188 -p 4730 -f 192.168.1.184 '  '
+Ceph01 Node Task Start
+Wed Dec 30 03:33:24 EST 2015
+192.168.1.184 | success | rc=0 >>
+ceph01
+
+192.168.1.136 | success | rc=0 >>
+node136
+
+192.168.1.11 | success | rc=0 >>
+node11-vm
+
+Wed Dec 30 03:33:29 EST 2015
+Ceph-1 Node Task Start
+Suse11SP4Client:/opt/redio/german #
+
+结论：
+若采用此框架，需要在Worker节点预定义好需要执行的 Ansible 启动脚本，使用额外的任务分解推送工具（Python编写，已实现）辅助实现。
+
+【Ansible】
+Ansible 采用无 Agent 架构模式，Server 主动请求任务，将任务模块（Python实现）主动推送（Push）到目标机器，利用目标机器自身的 python 环境运行，可以批量执行推送的目标任务。
+-------------
+Suse11SP4Client:~ # ansible all -a 'hostname'
+192.168.1.15 | FAILED => SSH Error: Host key verification failed.
+    while connecting to 192.168.1.15:22
+It is sometimes useful to re-run the command using -vvvv, which prints SSH debug output to help diagnose the issue.
+192.168.1.188 | success | rc=0 >>
+Suse11SP4Client
+192.168.1.14 | success | rc=0 >>
+ceph02
+192.168.1.201 | success | rc=0 >>
+node201
+------------
+ 若采用 Master/Slave 架构模式来实现负载均衡， 需要额外的任务分发工具（任务获取，分发，推送，已实现），但是有一个缺点，不能实时获取Slave 的 online/offline 状态，可以借助 Gearman 工具实现。
+
+Suse11SP4Client:/opt/redio/german # ./Ansible_Auto.py
+Get Current IP:
+Get Avaliable Worker:
+Workers is : 2
+New File/etc/ansible/1/hosts
+New File/etc/ansible/2/hosts
+Get Avaliable Worker:
+Count is : 2
+192.168.1.14
+scp -r /etc/ansible/1/hosts  root@192.168.1.14:/etc/ansible/
+skipping directory .
+Remote Ansible Create Succeed!!
+
+Succeed!!
+Task Execute Phase Start
+192.168.1.188 | success | rc=0 >>
+Suse11SP4Client
+
+192.168.1.15 | success | rc=0 >>
+node15
+
+192.168.1.201 | success | rc=0 >>
+node201
+
+192.168.1.14 | success | rc=0 >>
+ceph02
+
+192.168.1.184
+scp -r /etc/ansible/2/hosts  root@192.168.1.184:/etc/ansible/
+skipping directory .
+Remote Ansible Create Succeed!!
+
+Succeed!!
+Task Execute Phase Start
+192.168.1.13 | FAILED => SSH Error: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).
+    while connecting to 192.168.1.13:22
+It is sometimes useful to re-run the command using -vvvv, which prints SSH debug output to help diagnose the issue.
+192.168.1.136 | success | rc=0 >>
+node136
+
+192.168.1.184 | success | rc=0 >>
+ceph01
+
+192.168.1.11 | success | rc=0 >>
+node11-vm
+
+Suse11SP4Client:/opt/redio/german #
+
+研究结论：
+    Ansible 与 Gearman 互相弥补了对方的不足， 可以实现动态任务分解推送执行。
