@@ -2,12 +2,15 @@ Ansible & Gearman 任务分发框架实现
 
 【Gearman】
 Gearman 采用 Server/Workers 架构模式，类比与传统的 Server/Agent 模式。
+
 最大的好处，可以实时获取Worker 节点 online/offline 状态，同时有选择地执行任务列表（任务可以同时执行，也可以单一执行，使用 -f 选择），以及统计任务的执行情况。
+
 -------节点状态-------
 Suse11SP4Client:/opt/redio/german # gearadmin -h 192.168.1.188 -p 4730 --workers
 33 192.168.1.14 - : ceph02
 34 192.168.1.188 - :
 32 192.168.1.184 - : ceph01
+
 --------任务情况------
 Suse11SP4Client:/opt/redio/german # gearadmin -h 192.168.1.188 -p 4730 --status
 task01  0       0       0
@@ -18,7 +21,9 @@ SUSE-12-129     0       0       0
 task03  0       0       0
 task02  0       0       0
 -------------------------
+
 不足之处，需要任务二次分解，推送到Woker节点，再执行节点上已预设的任务。
+
 -----------节点（01）任务启动--------------------
 ceph01:/opt/src/task # gearman -h 192.168.1.188 -p 4730 -w -f $(hostname) /opt/src/task/ceph01.sh
 #!/bin/bash
@@ -30,6 +35,7 @@ sleep 1
 date
 echo "Ceph-1 Node Task Start"
 ------------------
+
 -------------节点（02）任务启动-------------------
 ceph02:/opt/src/task # gearman -h 192.168.1.188 -p 4730 -w -f $(hostname) /opt/src/task/ceph02.sh
 #!/bin/bash
@@ -41,6 +47,7 @@ sleep 1
 date
 echo "Ceph02 Node Task Start"
 ---------------
+
 -----------任务触发-------------
 Suse11SP4Client:~ # gearman -h 192.168.1.188 -p 4730 -f ceph01 -f ceph02 " "
 Ceph01 Node Task Start
